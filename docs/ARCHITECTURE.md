@@ -2,7 +2,7 @@
 
 ## Zweck
 
-Spielverläufe der eigenen Mannschaft am iPhone erfassen und im Browser wieder öffnen. Stand der Projektgrundlage. Die folgenden Bausteine sind für Phase 1 vorgesehen.
+Spielverläufe der eigenen Mannschaft am iPhone erfassen und im Browser wieder öffnen.
 
 ## Bausteine und Datenfluss
 
@@ -22,6 +22,6 @@ flowchart LR
 ## Betrieb
 
 - Entwicklung auf hal-2026. Weboberfläche und Spiellogik laufen im Browser, beim Gerätetest in Safari auf dem iPhone. Ein lokaler Webserver liefert nur die App-Dateien aus.
-- Geplanter Start auf hal-2026 mit `npm start`. Für den iPhone-Test soll der Webserver im Heimnetz erreichbar sein.
-- Geplante automatisierte Prüfung mit `npm test`. Die Bildschirmsperre wird zusätzlich auf einem echten iPhone geprüft.
-- Quellcode unter `Notwista/spieltag-tracker`. Auslieferung der statischen App ist über GitHub Pages vorgesehen. Die Projektgrundlage enthält noch keine auslieferbare App. Offline-Start folgt innerhalb der ersten nutzbaren Version.
+- Auf hal-2026 startet `npm start` die lokale Vorschau. `npm start -- --lan` stellt dieselbe Vorschau im Heimnetz bereit. Der Server liefert ausschließlich Dateien aus `web/` aus.
+- `npm test` führt Modelltests mit Node.js und Browserabläufe mit Playwright in Chromium aus. Die Bildschirmsperre wird zusätzlich auf einem echten iPhone geprüft.
+- Quellcode unter `Notwista/spieltag-tracker`. Die Vorschau läuft aktuell auf hal-2026. Auslieferung über GitHub Pages und Offline-Start folgen innerhalb der ersten nutzbaren Version.

@@ -1,0 +1,12 @@
+{
+  "name": "spieltag-tracker",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node tools/serve.js",
+    "test": "node --test tests/*.test.js && playwright test"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.65.2"
+  }
+}
