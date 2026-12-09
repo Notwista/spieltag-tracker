@@ -3,6 +3,9 @@ import {
   saveGoalDetails, summarize, toggleClock, undoEvent, venueLabels,
 } from './match.js';
 import { loadDatabase, saveDatabase } from './storage.js';
+import { button, field, node, option } from './elements.js';
+import { matchEditor } from './match-editor.js';
+import { matchText } from './completed-match.js';
 
 const root = document.querySelector('#app');
 const errorMessage = document.querySelector('#error');
@@ -10,13 +13,14 @@ let snapshot;
 let clockMatch;
 let historyId;
 let rosterExpanded = false;
+let activeCopy;
 
 function showError(message) {
   errorMessage.textContent = message;
   errorMessage.hidden = false;
 }
 
-function save(data) {
+function save(data, onSaved) {
   try {
     snapshot = saveDatabase(window.localStorage, snapshot, data);
   } catch (error) {
@@ -24,35 +28,22 @@ function save(data) {
     return;
   }
   errorMessage.hidden = true;
+  onSaved?.();
   render();
 }
 
-function saveMatch(match) {
+function saveMatch(match, onSaved) {
   const { data } = snapshot;
   const exists = data.matches.some(({ id }) => id === match.id);
   const matches = exists ? data.matches.map((entry) => entry.id === match.id ? match : entry) : [...data.matches, match];
-  save({ ...data, matches });
+  save({ ...data, matches }, onSaved);
 }
 
-function node(tag, attributes = {}, ...children) {
-  const element = document.createElement(tag);
-  for (const [name, value] of Object.entries(attributes)) element.setAttribute(name, value);
-  element.append(...children);
-  return element;
-}
-
-function button(label, action, attributes = {}) {
-  const control = node('button', { type: 'button', ...attributes }, label);
-  control.addEventListener('click', action);
-  return control;
-}
-
-function field(label, control) {
-  return node('label', {}, node('span', {}, label), control);
-}
-
-function option(value, label) {
-  return node('option', { value }, label);
+function openEditor(match) {
+  errorMessage.hidden = true;
+  root.replaceChildren(matchEditor(match, snapshot.data.players, localDate(new Date()),
+    (updated) => saveMatch(updated, () => { historyId = updated.id; }),
+    () => { errorMessage.hidden = true; render(); }, showError));
 }
 
 function playerSelect(name, members, emptyLabel) {
@@ -178,7 +169,7 @@ function goalDetails(match, draft) {
   return form;
 }
 
-function matchActions(match, goalkeeperId, goalDraft) {
+function matchActions(match, goalkeeperId, drafts) {
   const actions = node('div', { class: 'actions' });
   const running = match.clock.runningSince !== null;
   const active = match.status === 'active';
@@ -188,7 +179,7 @@ function matchActions(match, goalkeeperId, goalDraft) {
   if (!active) return actions;
 
   if (match.pendingGoalId) {
-    actions.append(goalDetails(match, goalDraft));
+    actions.append(goalDetails(match, drafts.goal));
   } else {
     actions.append(node('div', { class: 'form-grid' },
       button('Tor für uns', () => record({ type: 'goal', side: 'own', scorerId: null, assistId: null }), { class: 'primary goal' }),
@@ -209,8 +200,10 @@ function matchActions(match, goalkeeperId, goalDraft) {
   const undo = button('Rückgängig', () => saveMatch(undoEvent(match)));
   undo.disabled = !match.events.length;
   const complete = node('form', { class: 'finish' });
-  const confirmation = node('input', { type: 'checkbox' });
+  const confirmation = node('input', { type: 'checkbox', 'data-full-match-id': match.id });
   if (canConfirmFullMatch(match)) {
+    confirmation.checked = drafts.fullMatch ?? match.goalkeeperAppearances.some(({ playerId, coverage }) =>
+      playerId === match.initialGoalkeeperId && coverage === 'fullMatch');
     complete.append(node('label', { class: 'check' }, confirmation, 'Torwarteinsatz über das ganze Spiel bestätigen'));
   }
   complete.append(node('div', { class: 'row' }, undo, node('button', {}, 'Spiel abschließen')));
@@ -224,10 +217,14 @@ function matchActions(match, goalkeeperId, goalDraft) {
 
 function timeline(match, events) {
   const list = node('ol', { class: 'timeline' });
+  const explicitIds = new Set(match.events.filter((event) => Object.hasOwn(event, 'concedingGoalkeeperId')).map(({ id }) => id));
   for (const event of events) {
     let description;
     if (event.type === 'goalkeeperChange') description = `Torwartwechsel · ${playerName(match, event.goalkeeperId)}`;
-    else if (event.side === 'opponent') description = `Gegentor · Torwart: ${playerName(match, event.concedingGoalkeeperId)}`;
+    else if (event.side === 'opponent') {
+      const explicit = match.source === 'live' && explicitIds.has(event.id);
+      description = `Gegentor · Torwart: ${playerName(match, event.concedingGoalkeeperId)}${explicit ? ' (manuell)' : ''}`;
+    }
     else description = `Tor für uns · Torschütze: ${playerName(match, event.scorerId)} · Vorlage: ${playerName(match, event.assistId)}`;
     list.append(node('li', {}, node('time', {}, formatTime(event.elapsedMs)), description));
   }
@@ -235,7 +232,92 @@ function timeline(match, events) {
     events.length ? list : node('p', {}, 'Noch keine Ereignisse.'));
 }
 
-function matchView(match, goalDraft) {
+function copyPanel(match) {
+  const includeNames = node('input', { type: 'checkbox' });
+  const preview = node('pre', { class: 'copy-preview', tabindex: '0', 'aria-label': 'WhatsApp-Vorschau' });
+  const notice = node('p', { class: 'copy-notice', role: 'status' });
+  function selectText() {
+    preview.focus();
+    const selection = window.getSelection();
+    if (!selection) return null;
+    const range = document.createRange();
+    range.selectNodeContents(preview);
+    selection.removeAllRanges();
+    selection.addRange(range);
+    return selection;
+  }
+  const mark = button('Ganzen Text markieren', selectText);
+  function markCopied() {
+    notice.textContent = 'Text kopiert.';
+    mark.hidden = true;
+    preview.classList.remove('copy-preview-manual');
+  }
+  function showManualCopy() {
+    notice.textContent = 'Text in der Vorschau markieren und im Auswahlmenü „Kopieren“ antippen.';
+    mark.hidden = false;
+    preview.classList.add('copy-preview-manual');
+  }
+  function refresh() {
+    preview.textContent = matchText(match, includeNames.checked, (id) => playerName(match, id));
+    notice.textContent = '';
+    mark.hidden = true;
+    preview.classList.remove('copy-preview-manual');
+  }
+  includeNames.addEventListener('change', refresh);
+  refresh();
+  async function copyText(text) {
+    const clipboard = navigator.clipboard;
+    if (window.isSecureContext && typeof clipboard?.writeText === 'function') {
+      try {
+        await clipboard.writeText(text);
+        return true;
+      } catch {
+        // Wenn der Browser die Clipboard-API ablehnt, versuchen wir den Kopierbefehl auf der Auswahl.
+      }
+    }
+    try {
+      if (!preview.isConnected) return false;
+      const selection = selectText();
+      if (selection && document.execCommand('copy')) {
+        selection.removeAllRanges();
+        return true;
+      }
+    } catch {
+      // Die sichtbare Vorschau bleibt für die Kopierfunktion des Browsers verfügbar.
+    }
+    return false;
+  }
+  function setCopyPending(pending) {
+    includeNames.disabled = pending;
+    copy.disabled = pending;
+  }
+  const copy = button('Text kopieren', async () => {
+    if (activeCopy) return;
+    notice.textContent = '';
+    setCopyPending(true);
+    activeCopy = copyText(preview.textContent);
+    try {
+      const copied = await activeCopy;
+      if (preview.isConnected) {
+        if (copied) markCopied();
+        else showManualCopy();
+      }
+    } finally {
+      activeCopy = undefined;
+      setCopyPending(false);
+    }
+  });
+  if (activeCopy) {
+    setCopyPending(true);
+    const unlock = () => setCopyPending(false);
+    void activeCopy.then(unlock, unlock);
+  }
+  return node('section', { class: 'panel' }, node('h2', {}, 'WhatsApp-Text'),
+    node('label', { class: 'check' }, includeNames, 'Torschützen und Vorlagen anzeigen'), preview,
+    node('div', { class: 'row' }, copy, mark), notice);
+}
+
+function matchView(match, drafts) {
   const summary = summarize(match);
   const finished = match.status === 'finished';
   const score = node('section', { class: 'score panel' },
@@ -247,13 +329,26 @@ function matchView(match, goalDraft) {
   if (!finished) {
     clockMatch = match;
     score.append(node('p', { class: 'current-keeper' }, `Torwart: ${playerName(match, summary.goalkeeperId)}`),
-      matchActions(match, summary.goalkeeperId, goalDraft));
+      matchActions(match, summary.goalkeeperId, drafts));
   } else {
     const members = match.squad.members.map(({ nameAtMatch }) => nameAtMatch).join(', ');
-    score.append(node('p', {}, `Spieltagkader: ${members || 'Keine Namen erfasst'}`),
-      button('Zurück zur Spielübersicht', () => { historyId = undefined; render(); }));
+    const squadStatus = { complete: 'vollständig', partial: 'teilweise bekannt', unknown: 'unbekannt' }[match.squad.completeness];
+    const coverageLabels = { fullMatch: 'ganzes Spiel', partOfMatch: 'Teil des Spiels', unknown: 'Umfang unbekannt' };
+    const appearances = match.goalkeeperAppearances.map(({ playerId, coverage }) =>
+      `${playerName(match, playerId)} (${coverageLabels[coverage]})`).join(', ');
+    score.append(node('p', {}, `Spieltagkader: ${members ? `${members} · ${squadStatus}` : squadStatus}`),
+      node('p', {}, `Bestätigte Torwarteinsätze: ${appearances || 'Unbekannt'}`),
+      node('div', { class: 'row' },
+        button('Zurück zur Spielübersicht', () => { historyId = undefined; render(); }),
+        button('Korrigieren', () => openEditor(match)),
+        button('Löschen', () => {
+          if (!window.confirm(`Spiel ${match.date} · ${match.opponent} · ${summary.own}:${summary.opponent} löschen?`)) return;
+          const { data } = snapshot;
+          save({ ...data, matches: data.matches.filter(({ id }) => id !== match.id) }, () => { historyId = undefined; });
+        })));
   }
   root.append(score, timeline(match, summary.events));
+  if (finished) root.append(copyPanel(match));
 }
 
 function render() {
@@ -263,15 +358,19 @@ function render() {
   const selected = data.matches.find(({ id }) => id === historyId);
   const setupForm = root.querySelector('form.setup');
   const goalForm = root.querySelector('form[data-goal-id]');
+  const fullMatch = root.querySelector('input[data-full-match-id]');
   root.replaceChildren();
   if (match || selected) {
-    const goalDraft = goalForm && goalForm.dataset.goalId === match?.pendingGoalId ? new FormData(goalForm) : undefined;
-    matchView(match || selected, goalDraft);
+    matchView(match || selected, {
+      goal: goalForm && goalForm.dataset.goalId === match?.pendingGoalId ? new FormData(goalForm) : undefined,
+      fullMatch: fullMatch && fullMatch.dataset.fullMatchId === match?.id ? fullMatch.checked : undefined,
+    });
     return;
   }
   root.append(setup(data, setupForm ? new FormData(setupForm) : undefined), roster(data));
   const finished = data.matches.filter(({ status }) => status === 'finished').reverse();
   const history = node('section', { class: 'panel' }, node('h2', {}, 'Abgeschlossene Spiele'));
+  history.append(button('Spiel nachtragen', () => openEditor()));
   for (const entry of finished) {
     const { own, opponent } = summarize(entry);
     history.append(button(`${entry.date} · ${entry.opponent} · ${venueLabels[entry.venue]} · ${own}:${opponent}`, () => {

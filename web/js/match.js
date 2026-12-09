@@ -64,15 +64,19 @@ export function summarize(match) {
       return event;
     }
     opponent += 1;
-    return { ...event, concedingGoalkeeperId: match.source === 'live' ? goalkeeperId : event.concedingGoalkeeperId ?? null };
+    const derived = match.source === 'live' && !event.positionUnknown ? goalkeeperId : null;
+    const assigned = Object.hasOwn(event, 'concedingGoalkeeperId') ? event.concedingGoalkeeperId : derived;
+    return { ...event, concedingGoalkeeperId: assigned ?? null };
   });
   return { own, opponent, goalkeeperId, events };
 }
 
 export function canConfirmFullMatch(match) {
-  return match.status === 'active' && match.initialGoalkeeperId !== null && match.events.every(
-    (event) => event.type !== 'goalkeeperChange' || event.goalkeeperId === match.initialGoalkeeperId,
-  );
+  const playerId = match.initialGoalkeeperId;
+  return match.status === 'active' && playerId !== null &&
+    match.goalkeeperAppearances.every((appearance) => appearance.playerId === playerId) &&
+    match.events.every((event) => event.type !== 'goalkeeperChange' || event.goalkeeperId === playerId) &&
+    match.events.every((event) => !event.concedingGoalkeeperId || event.concedingGoalkeeperId === playerId);
 }
 
 export function finishMatch(match, now, confirmed) {
@@ -80,7 +84,7 @@ export function finishMatch(match, now, confirmed) {
   const elapsedMs = elapsedTime(match.clock, now);
   const goalkeeperAppearances = confirmed && canConfirmFullMatch(match)
     ? [{ playerId: match.initialGoalkeeperId, coverage: 'fullMatch', startElapsedMs: 0, endElapsedMs: elapsedMs }]
-    : match.goalkeeperAppearances;
+    : match.goalkeeperAppearances.filter(({ coverage }) => coverage !== 'fullMatch');
   return { ...match, status: 'finished', clock: { elapsedMs, runningSince: null }, pendingGoalId: null, goalkeeperAppearances };
 }
 

@@ -135,6 +135,20 @@ test('Spielanlage behält Eingaben und Auswahlen beim Hinzufügen eines Spielers
   expect(match.squad.members.map(({ nameAtMatch }) => nameAtMatch)).toEqual(['Mika', 'Noa', 'Sam']);
 });
 
+test('Bereits gespeicherte Spieler bleiben ohne Zugriff auf eine Startlistendatei verfügbar', async ({ page }) => {
+  await seedRoster(page);
+  const rosterRequests = [];
+  page.on('request', (request) => {
+    if (new URL(request.url()).pathname === '/local-roster.js') rosterRequests.push(request.url());
+  });
+  await page.goto('/');
+  await page.reload();
+  await expect(page.getByRole('checkbox', { name: 'Mika', exact: true })).toBeVisible();
+  await expect(page.getByRole('checkbox', { name: 'Noa', exact: true })).toBeVisible();
+  expect((await readDatabase(page)).players.map(({ name }) => name)).toEqual(['Mika', 'Noa']);
+  expect(rosterRequests).toEqual([]);
+});
+
 test('K2: Laufende und pausierte Uhr bleiben nach Reload korrekt', async ({ page }) => {
   await page.clock.setFixedTime(fixedTime(0));
   const match = await start(page);
@@ -198,6 +212,45 @@ test('Pausieren erhält Torschütze und Vorlage für dasselbe offene Tor', async
   expect(updated.events).toEqual([{ ...before.events[0], scorerId: 'mika', assistId: 'noa' }]);
   expect(updated.pendingGoalId).toBeNull();
   await expect(score(page)).toHaveText('1:0');
+});
+
+test('Torwartbestätigung bleibt beim Pausieren und Fortsetzen bis zum Abschluss ausgewählt', async ({ page }) => {
+  await start(page);
+  const confirmation = page.getByRole('checkbox', { name: 'Torwarteinsatz über das ganze Spiel bestätigen' });
+  await confirmation.check();
+  expect((await readDatabase(page)).matches[0].goalkeeperAppearances).toEqual([]);
+  await hit(page, 'Pausieren');
+  await expect(confirmation).toBeChecked();
+  await hit(page, 'Fortsetzen');
+  await expect(confirmation).toBeChecked();
+  await hit(page, 'Spiel abschließen');
+  expect((await readDatabase(page)).matches[0].goalkeeperAppearances).toEqual([
+    expect.objectContaining({ playerId: 'mika', coverage: 'fullMatch' }),
+  ]);
+});
+
+test('Gespeicherte Torwartbestätigung und offene Abwahl bleiben über Uhrwechsel erhalten', async ({ page }) => {
+  await start(page);
+  const saved = [{ playerId: 'mika', coverage: 'fullMatch', startElapsedMs: 0, endElapsedMs: null }];
+  await page.evaluate(({ key, saved }) => {
+    const data = JSON.parse(localStorage.getItem(key));
+    data.matches[0].goalkeeperAppearances = saved;
+    localStorage.setItem(key, JSON.stringify(data));
+  }, { key: storageKey, saved });
+  await page.reload();
+  const confirmation = page.getByRole('checkbox', { name: 'Torwarteinsatz über das ganze Spiel bestätigen' });
+  await expect(confirmation).toBeChecked();
+  await hit(page, 'Pausieren');
+  await expect(confirmation).toBeChecked();
+  await hit(page, 'Fortsetzen');
+  await expect(confirmation).toBeChecked();
+  await confirmation.uncheck();
+  await hit(page, 'Pausieren');
+  await hit(page, 'Fortsetzen');
+  await expect(confirmation).not.toBeChecked();
+  expect((await readDatabase(page)).matches[0].goalkeeperAppearances).toEqual(saved);
+  await hit(page, 'Spiel abschließen');
+  expect((await readDatabase(page)).matches[0].goalkeeperAppearances).toEqual([]);
 });
 
 test('K5/K6: Start ohne Torwart, nachträgliche Wahl und Rückgängig nach Reload', async ({ page }) => {

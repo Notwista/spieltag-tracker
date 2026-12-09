@@ -1,5 +1,33 @@
 # Journal
 
+## 2026-12-09: Phase 2 abgenommen
+
+**Entscheidungen**
+
+- Marc hat Phase 2 abgenommen. Grundlage sind der Basis-Commit `2534a86` und der [abgenommene Plan für Phase 2](plan-phase-2-nachtragen.md).
+- Abgeschlossene Spiele lassen sich nachtragen, korrigieren und nach Bestätigung löschen. Korrekturen behalten die Spiel-ID. Unveränderte Live-Ereignisse behalten ihre IDs, Zeiten und Reihenfolge.
+- Einzelne Gegentore lassen sich einem Torwart zuordnen oder ausdrücklich als unbekannt markieren. Bei bekannter Position im Spielverlauf lässt sich die automatische Zuordnung wieder aktivieren.
+- Die WhatsApp-Kurzfassung enthält standardmäßig keine Spielernamen. Torschützen und Vorlagengeber können in der Vorschau zugeschaltet werden.
+- Der Vorschau-Server liefert nur ausdrücklich freigegebene App-Dateien. Die Kopiermeldung gilt für die beim Kopieren angezeigte Fassung. Eine ungültige Minute blockiert nur das Speichern eines verbleibenden Tors. Ein ausdrücklich zum Entfernen gewähltes Tor fällt aus dieser Prüfung.
+- Im abschließenden unabhängigen Lauf von `npm test` bestanden 15 Modelltests, 1 Server-Test und 27 Chromium-Tests.
+- Kriterium 9 ist manuell abgenommen. In Safari auf einem echten iPhone stimmten die Kurzfassung und die Fassung mit Tordetails für ein synthetisches Spiel nach dem Einfügen in einen ungesendeten WhatsApp-Entwurf exakt mit der jeweiligen Vorschau überein. [Manueller Nachweis](plan-phase-2-nachtragen.md#nachweise-aus-der-review-nacharbeit)
+
+**Verworfene Alternativen**
+
+- Die lokale Spielerliste per HTTP ausliefern. Die Datei wäre für andere Geräte im Heimnetz abrufbar.
+
+**Offene Punkte**
+
+- Commit und Push des gesamten abgenommenen Phase-2-Stands einschließlich Journal warten auf Marcs Freigabe.
+
+**Nächster Schritt**
+
+- Nach Freigabe den Phase-2-Stand einschließlich Journal committen und pushen.
+
+**Commits**
+
+- `2534a86` 2026-12-04 Phase 1 der Live-Erfassung abschließen
+
 ## 2026-12-04: Phase 1 abgenommen
 
 **Entscheidungen**

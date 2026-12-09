@@ -54,3 +54,9 @@ input[type="checkbox"] { width: 1.15rem; height: 1.15rem; flex: none; accent-col
 .timeline time { color: #435b4e; }
 .history-entry { display: block; width: 100%; text-align: left; margin-top: 0.4rem; overflow-wrap: anywhere; }
 #error { padding: 0.65rem; border-radius: 0.5rem; color: #6b210f; background: #fae1d7; }
+.copy-preview { margin: 0 0 0.5rem; padding: 0.7rem; font: inherit; white-space: pre-wrap; overflow-wrap: anywhere; -webkit-user-select: text; user-select: text; border: 1px solid var(--border); border-radius: 0.5rem; }
+.copy-preview-manual { border-color: var(--green); background: #edf3ee; }
+.copy-notice { margin: 0; }
+.copy-notice:not(:empty) { margin-top: 0.5rem; }
+.editor-rows, .editor-goal { display: grid; gap: 0.55rem; }
+.editor-section [role="status"]:empty { display: none; }
